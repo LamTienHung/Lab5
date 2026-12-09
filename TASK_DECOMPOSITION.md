@@ -1,7 +1,7 @@
 # Task Decomposition — UIT S3T Lab 5
 
 > Trạng thái: ⬜ chưa làm · 🟨 đang làm · ✅ xong
-> Cập nhật lần cuối: sau HW1.
+> Cập nhật lần cuối: sau HW2.
 
 ## Tổng quan
 
@@ -12,7 +12,7 @@
 | Ex 2.1 + 2.2 | WebSocket không leak, Change Streams, Firebase v10 | `EX2/` | ✅ |
 | Ex 3.1 + 3.2 | WebMCP + Consent Gate + llms.txt + refactor | `EX3/` | ✅ |
 | HW1 | Telemetry Reels + Idempotent Endorse | `HW1/` | ✅ |
-| HW2 | Agentic WebMCP Evidence & Chat Copilot | `HW2/` | ⬜ |
+| HW2 | Agentic WebMCP Evidence & Chat Copilot | `HW2/` | ✅ |
 | HW3 | Multi-Room Chat & Production Deploy | `HW3/` | ⬜ |
 
 ---
@@ -67,7 +67,7 @@
 | 1.1.5 | Nút Endorse | Gọi PATCH, cập nhật số từ response server | ✅ |
 
 ### Sprint 2 — Handcam Reels & Atomic Petition
-- [x] Cuộn nhanh: chỉ 1 video phát tại một thời điểm (đồng hồ dừng đúng chỗ khi rời reel)
+- [x] Cuộn nhanh: chỉ 1 video phát tại một thời điểm
 - [x] Stress test: 50 request đồng thời → `endorsements` tăng đúng 50 (`docs/sprint2-stress-test.png`)
 - [x] ≥ 2 commit nguyên tử
 
@@ -160,13 +160,44 @@
 ---
 
 ## HW2 — Agentic WebMCP Evidence & Chat Copilot
+
+### Backend
 | # | Task | Acceptance Criteria | Trạng thái |
 |---|---|---|---|
-| H2.1 | `queryEvidenceTelemetry` | `readOnlyHint: true`; fps, recoil, desync | ⬜ |
-| H2.2 | `compareBanTimeline` | `readOnlyHint: true`; đối chiếu timeline vs handcam | ⬜ |
-| H2.3 | `draftCommunityAppeal` | Zod/JSON schema validation + consent gate | ⬜ |
-| H2.4 | `llms.txt` + `robots.txt` | Khớp 3 tool, rate limit 100 req/min | ⬜ |
-| H2.5 | Injection defense | Dữ liệu chat/clip là untrusted; `untrustedContentHint` | ⬜ |
+| H2.1 | Server HW2 từ HW1 | DB `lab5_hw2`, giữ endorse idempotent | ✅ |
+| H2.2 | Rate limit đọc | 100 req/min/IP, 429 + `Retry-After` + `RateLimit-*` | ✅ |
+| H2.3 | `GET /reels/:id/telemetry` | fps, `frameDeltaMs`, recoil, sync | ✅ |
+| H2.4 | `AppealDraft` | `status` chỉ `draft`; `origin` human/agent; 1–5 reel; tóm tắt 20–1000 | ✅ |
+| H2.5 | `POST /api/v2/appeals` | Token + Zod + bỏ HTML + cấm link + reel tồn tại + 10 bản nháp/giờ | ✅ |
+| H2.6 | `GET /api/v2/appeals/mine` | 20 bản nháp gần nhất, không trả `authorHash` | ✅ |
+
+### Agent (WebMCP)
+| # | Task | Acceptance Criteria | Trạng thái |
+|---|---|---|---|
+| H2.7 | Schema Zod dùng chung | `z.toJSONSchema` → `inputSchema`; `.strict()` → `additionalProperties: false` | ✅ |
+| H2.8 | `queryEvidenceTelemetry` | `readOnlyHint` + `untrustedContentHint`; kết quả bọc `untrustedContent` | ✅ |
+| H2.9 | `compareBanTimeline` | Read-only; quan sát khách quan, không phán quyết | ✅ |
+| H2.10 | `draftCommunityAppeal` | Zod → chặn link/injection → consent (kiểm tra kết quả) → POST | ✅ |
+| H2.11 | Lifecycle | Đăng ký trong `useEffect`; tool ghi chỉ khi đăng nhập; cleanup AbortSignal | ✅ |
+| H2.12 | Nhật ký agent | `useSyncExternalStore`; trạng thái success/rejected/canceled/error | ✅ |
+| H2.13 | `llms.txt` + `robots.txt` | Trong `client/public/`, khớp 3 tool & rate limit | ✅ |
+
+### Giao diện người dùng (dual-interface)
+| # | Task | Acceptance Criteria | Trạng thái |
+|---|---|---|---|
+| H2.14 | `EvidenceTable` | `<caption>`, `<th scope>`, badge chữ, nút so sánh `aria-pressed` | ✅ |
+| H2.15 | `TimelineCompare` | Cùng hàm `compareWithTimeline`, derived bằng `useMemo` | ✅ |
+| H2.16 | `AppealComposer` | Cùng schema Zod; `fieldset/legend`, `aria-invalid`, `aria-describedby` | ✅ |
+| H2.17 | `AppealDrafts` | Nhãn nguồn 🤖 agent / 👤 người dùng; trạng thái nháp | ✅ |
+
+### Bằng chứng
+- [x] `docs/hw2-rate-limit.png` (200 × 99–100, 429 × 5–6)
+- [x] `docs/hw2-console-tests.png` (10 bước gọi tool)
+- [x] `docs/hw2-agent-log.png`
+- [x] `docs/hw2-agent-draft.png`
+- [x] ~9 commit nguyên tử
+
+---
 
 ## HW3 — Multi-Room Real-Time Chat & Production Deploy
 | # | Task | Acceptance Criteria | Trạng thái |
