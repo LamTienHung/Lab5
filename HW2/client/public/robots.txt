@@ -1,0 +1,16 @@
+# UIT-S3T Lab 5 HW2 — Crawler & AI agent policy
+
+User-agent: *
+Allow: /
+Allow: /llms.txt
+Disallow: /api/
+
+# AI crawlers: chỉ đọc trang chính + llms.txt; không crawl API hay dữ liệu người dùng
+User-agent: GPTBot
+User-agent: ClaudeBot
+User-agent: Google-Extended
+User-agent: PerplexityBot
+User-agent: CCBot
+Allow: /$
+Allow: /llms.txt
+Disallow: /
