@@ -15,6 +15,9 @@
 | AI-005 | EX1 | `OTHER` — CSS layout | `.app-bar` fixed full-width làm tiêu đề lệch khỏi cột reel 480px | ✅ Đã sửa |
 | AI-006 | EX2 | `OTHER` — CSS layout | Bong bóng chat người khác bị kéo giãn hết chiều ngang | ✅ Đã sửa |
 | AI-007 | HW1 | `OTHER` — thiết kế bảo mật | Contract slide 30 `voterHash = sha256(req.ip + req.user.uid)` phá idempotent & dò ngược được | ✅ Đã sửa |
+| AI-008 | HW2 | `DEAD-DEPENDENCY` — package hallucination | Contract slide 31 `import { client } from '@webmcp/runtime'` — gói không tồn tại (npm 404) | ✅ Đã sửa |
+| AI-009 | HW2 | `UNGUARDED-AGENT` | Contract slide 31 `await client.requestUserInteraction()` không kiểm tra kết quả → từ chối vẫn ghi | ✅ Đã sửa |
+| AI-010 | HW1 | `OTHER` — phiên bản bịa | AI ghi `"lucide-react": "^0.500.0"` trong khi bản hiện hành là 1.x | ✅ Đã sửa |
 
 **Loại lỗi tham chiếu (Slide 29):**
 `REACTIVE-LOOP` · `FIREBASE-V8` · `MONGOOSE-CALLBACK` · `DEAD-DEPENDENCY` · `UNGUARDED-AGENT` · `OTHER`
@@ -191,7 +194,74 @@
   Test A (1 tài khoản × 50 request): Δ = 1, `{200: 1, 409: 49}`;
   Test B (5 tài khoản): Δ = 5; Test C (không token): 401 (`docs/hw1-idempotent-stress.png`).
 
-<!-- HW2, HW3: thêm AI-008 trở đi ngay dưới đây -->
+---
+
+### AI-008 — Import gói `@webmcp/runtime` không tồn tại
+- **Bài / File:** `HW2/client/src/agent/modelContext.js`, `HW2/client/src/agent/draftCommunityAppeal.js`
+- **Loại lỗi:** `DEAD-DEPENDENCY` (package hallucination)
+- **Code theo contract (slide 31):**
+  ```js
+  import { client } from '@webmcp/runtime';
+  // ...
+  await client.requestUserInteraction({ reason: 'Generate & stage community appeal' });
+  ```
+- **Triệu chứng:** `npm view @webmcp/runtime` → `404 Not Found — '@webmcp/runtime@*' is not in this registry`.
+  Copy theo slide → Vite báo lỗi *Failed to resolve import* ngay khi chạy.
+- **Nguyên nhân gốc:** Tên gói được bịa ra cho hợp lý. Trong WebMCP, `client` là tham số thứ hai mà trình duyệt truyền vào
+  `execute(input, client)`, không phải module import.
+- **Bản sửa:**
+  ```js
+  execute: async (input = {}, client) => {
+    // ...
+    const confirmed = await requestConsent(client, buildConsentMessage(draft, user));
+    // ...
+  }
+  // requestConsent dùng client.requestUserInteraction nếu có, nếu không thì hộp xác nhận của trang
+  ```
+- **Cách kiểm chứng:** `npm view @webmcp/runtime` (404); app chạy không cần gói ngoài; `__webmcp.call('draftCommunityAppeal', …)` hiện hộp xác nhận.
+
+---
+
+### AI-009 — Consent gate không kiểm tra kết quả
+- **Bài / File:** `HW2/client/src/agent/draftCommunityAppeal.js`
+- **Loại lỗi:** `UNGUARDED-AGENT`
+- **Code theo contract (slide 31):**
+  ```js
+  await client.requestUserInteraction({ reason: 'Generate & stage community appeal' });
+  return stageAppealPayload(reelId, verifiedData);   // chạy dù người dùng từ chối
+  ```
+- **Triệu chứng:** Kết quả consent bị bỏ qua → người dùng bấm *Từ chối* thì đơn vẫn được lưu. Consent chỉ còn là hình thức (Slide 29 mục 05).
+- **Nguyên nhân gốc:** Contract coi lời gọi consent là đủ, không xử lý giá trị trả về.
+- **Bản sửa:**
+  ```js
+  const confirmed = await requestConsent(client, buildConsentMessage(draft, user));
+  if (!confirmed) {
+    throw new Error('Action canceled by user');   // không có request nào được gửi
+  }
+  const saved = await createAppealDraft(draft, 'agent');
+  ```
+  Kèm: validate Zod + chặn link/prompt injection TRƯỚC consent; hộp xác nhận hiện nguyên văn nội dung; rate limit 10s.
+- **Cách kiểm chứng:** Gọi tool hợp lệ → bấm Cancel → Console `Uncaught Error: Action canceled by user`, panel nhật ký "Người dùng huỷ",
+  danh sách bản nháp không tăng (`docs/hw2-agent-log.png`, `docs/hw2-agent-draft.png`).
+
+---
+
+### AI-010 — Phiên bản `lucide-react` bịa
+- **Bài / File:** `HW1/client/package.json`
+- **Loại lỗi:** `OTHER` (version hallucination)
+- **Code sai:**
+  ```json
+  "lucide-react": "^0.500.0"
+  ```
+- **Triệu chứng:** `npm view lucide-react version` → `1.89.0`. Range `^0.500.0` chỉ nhận 0.x, không bao giờ lên 1.x → kẹt ở bản cũ.
+- **Nguyên nhân gốc:** AI đoán số phiên bản từ trí nhớ thay vì tra registry.
+- **Bản sửa:** `npm install lucide-react@latest` (HW1), và từ HW2 tra `npm view <pkg> version` trước khi ghi `package.json`:
+  ```json
+  "lucide-react": "^1.89.0"
+  ```
+- **Cách kiểm chứng:** `npm ls lucide-react` hiển thị 1.x; app hiển thị icon bình thường.
+
+<!-- HW3: thêm AI-011 trở đi ngay dưới đây -->
 
 ---
 
@@ -205,4 +275,4 @@ Không phát sinh lỗi vì đã áp dụng chuẩn ngay từ đầu (ghi lại 
 | 02 Firebase v8 | `firebase.initializeApp()`, `firebase.auth()` | `initializeApp` + `getAuth` modular | `EX2/client/src/lib/firebase.js`, `HW1/client/src/lib/firebase.js` |
 | 03 Mongoose callbacks | `findById(id, (err, doc) => …)`, `useNewUrlParser` | `await` + Express 5 error handler | `EX1/server/db.js`, `HW1/server/routes/reels.js` |
 | 04 Dead dependencies | `react-ticker`, `@material-ui/core`, `phosphor-react` | CSS `@keyframes marquee` + `translate3d`; `lucide-react` | `HW1/client/src/components/TelemetryTicker.jsx` |
-| 05 Unguarded agent | Tool mutate không hỏi người dùng | `requestConsent()` trước mọi network request | `EX3/src/agent/sendSupportMessage.js` |
+| 05 Unguarded agent | Tool mutate không hỏi người dùng | `requestConsent()` + kiểm tra kết quả trước mọi network request | `EX3/src/agent/sendSupportMessage.js`, `HW2/client/src/agent/draftCommunityAppeal.js` |
