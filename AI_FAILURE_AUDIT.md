@@ -1,7 +1,7 @@
 # AI Failure Audit — UIT S3T Lab 5
 
-> Ghi lại các đoạn code / hướng dẫn **sai thật sự** do AI (Claude) sinh ra trong quá trình làm Lab 5,
-> nguyên nhân gốc, bản sửa đã kiểm chứng và bằng chứng.
+> Ghi lại các đoạn code / hướng dẫn **sai thật sự** do AI (Claude) sinh ra hoặc lỗi trong code contract
+> mà AI/slide đưa ra trong quá trình làm Lab 5, nguyên nhân gốc, bản sửa đã kiểm chứng và bằng chứng.
 > Công cụ AI: Claude (claude.ai). Người kiểm chứng: Lâm Tiến Hưng.
 
 ## Bảng tổng hợp
@@ -14,8 +14,14 @@
 | AI-004 | EX3 | `OTHER` — sai lệnh hệ thống | `Copy-Item -Recurse ... -Exclude node_modules` copy lồng thư mục & không loại trừ node_modules | ✅ Đã sửa |
 | AI-005 | EX1 | `OTHER` — CSS layout | `.app-bar` fixed full-width làm tiêu đề lệch khỏi cột reel 480px | ✅ Đã sửa |
 | AI-006 | EX2 | `OTHER` — CSS layout | Bong bóng chat người khác bị kéo giãn hết chiều ngang | ✅ Đã sửa |
+| AI-007 | HW1 | `OTHER` — thiết kế bảo mật | Contract slide 30 `voterHash = sha256(req.ip + req.user.uid)` phá idempotent & dò ngược được | ✅ Đã sửa |
+
+**Loại lỗi tham chiếu (Slide 29):**
+`REACTIVE-LOOP` · `FIREBASE-V8` · `MONGOOSE-CALLBACK` · `DEAD-DEPENDENCY` · `UNGUARDED-AGENT` · `OTHER`
 
 ---
+
+## Phần A — Exercises (Ex 0.1 → 3.2)
 
 ### AI-001 — Contract WebMCP lỗi thời (navigator vs document)
 - **Bài / File:** `EX3/src/agent/modelContext.js`, `EX3/src/hooks/useEvidenceMcp.js`
@@ -158,6 +164,37 @@
 
 ---
 
+## Phần B — Homeworks
+
+### AI-007 — voterHash theo contract slide 30 vừa yếu vừa phá idempotent
+- **Bài / File:** `HW1/server/lib/voterHash.js`, `HW1/server/models/AppealSignature.js`
+- **Loại lỗi:** `OTHER` (thiết kế bảo mật trong code contract)
+- **Code theo contract (slide 30):**
+  ```js
+  voterHash = sha256(req.ip + req.user.uid);
+  ```
+- **Vấn đề:**
+  1. IP nằm trong khoá idempotent → cùng 1 tài khoản đổi mạng (wifi ↔ 4G) ra hash khác → **ủng hộ được nhiều lần**.
+  2. SHA-256 không có khoá bí mật → ai có danh sách uid/IP đều tính lại được hash → **lộ ai đã ủng hộ clip nào**.
+- **Nguyên nhân gốc:** Contract gộp hai mục đích khác nhau (khoá idempotent theo người dùng và dấu vết chống lạm dụng theo IP) vào một hash, và bỏ qua pepper.
+- **Bản sửa:**
+  ```js
+  // Khoá idempotent: 1 tài khoản = 1 hash, có pepper bí mật
+  computeVoterHash(uid) = HMAC_SHA256(VOTER_HASH_SALT, `uid:${uid}`)
+  // IP lưu riêng, chỉ để phát hiện lạm dụng
+  computeIpHash(ip)     = HMAC_SHA256(VOTER_HASH_SALT, `ip:${ip}`)
+  // Unique index giữ nguyên: { reelId: 1, voterHash: 1 }
+  ```
+  Kèm: kiểm tra `VOTER_HASH_SALT` ≥ 32 ký tự khi khởi động; `app.set('trust proxy', 1)` để `req.ip` đúng sau proxy;
+  ghi `AppealSignature` + `$inc` trong cùng một **transaction** để không bao giờ có chữ ký mà thiếu lượt đếm.
+- **Cách kiểm chứng:** `npm run stress -- <reelId> 50 5` →
+  Test A (1 tài khoản × 50 request): Δ = 1, `{200: 1, 409: 49}`;
+  Test B (5 tài khoản): Δ = 5; Test C (không token): 401 (`docs/hw1-idempotent-stress.png`).
+
+<!-- HW2, HW3: thêm AI-008 trở đi ngay dưới đây -->
+
+---
+
 ## Các mẫu hallucination trong Slide 29 đã chủ động phòng tránh
 
 Không phát sinh lỗi vì đã áp dụng chuẩn ngay từ đầu (ghi lại để đối chiếu khi defense):
@@ -165,7 +202,7 @@ Không phát sinh lỗi vì đã áp dụng chuẩn ngay từ đầu (ghi lại 
 | Slide 29 | Mẫu sai thường gặp | Cách làm trong repo | File |
 |---|---|---|---|
 | 01 Reactive Loop | `useEffect(..., [roomId, messages])` | deps `[roomId, dispatch]` + `APPEND_MESSAGE` | `EX2/client/src/hooks/useRealtimeRoom.js` |
-| 02 Firebase v8 | `firebase.initializeApp()`, `firebase.auth()` | `initializeApp` + `getAuth` modular | `EX2/client/src/lib/firebase.js` |
-| 03 Mongoose callbacks | `findById(id, (err, doc) => …)`, `useNewUrlParser` | `await` + Express 5 error handler | `EX1/server/db.js`, `routes/reels.js` |
-| 04 Dead dependencies | `react-ticker`, `@material-ui/core` | CSS `@keyframes marquee` + `translate3d` | `EX1/client/src/components/TelemetryTicker.jsx` |
+| 02 Firebase v8 | `firebase.initializeApp()`, `firebase.auth()` | `initializeApp` + `getAuth` modular | `EX2/client/src/lib/firebase.js`, `HW1/client/src/lib/firebase.js` |
+| 03 Mongoose callbacks | `findById(id, (err, doc) => …)`, `useNewUrlParser` | `await` + Express 5 error handler | `EX1/server/db.js`, `HW1/server/routes/reels.js` |
+| 04 Dead dependencies | `react-ticker`, `@material-ui/core`, `phosphor-react` | CSS `@keyframes marquee` + `translate3d`; `lucide-react` | `HW1/client/src/components/TelemetryTicker.jsx` |
 | 05 Unguarded agent | Tool mutate không hỏi người dùng | `requestConsent()` trước mọi network request | `EX3/src/agent/sendSupportMessage.js` |
