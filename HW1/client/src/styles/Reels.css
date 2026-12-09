@@ -1,0 +1,477 @@
+/* ===== HW1 — Telemetry Reels Platform =====
+   - App shell 100dvh (flex dọc): header → timeline → filter → feed
+   - Feed: scroll-snap-type y mandatory, mỗi reel = 100% chiều cao feed
+   - Video object-fit: cover (CLS = 0), ticker translate3d (GPU)
+   - Nút ≥ 44×44px, tương phản ≥ 4.5:1, prefers-reduced-motion */
+
+:root,
+[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #000;
+  --surface: #0f172a;
+  --surface-2: #1c2640;
+  --border: #2c3a57;
+  --text: #f1f5f9;
+  --muted: #a3b1c6;
+  --accent: #f5b935;
+  --on-accent: #111827;
+  --focus: #fcd34d;
+  --ok: #86efac;
+  --warn: #fcd34d;
+  --bad: #fca5a5;
+}
+
+[data-theme='light'] {
+  color-scheme: light;
+  --bg: #e9edf3;
+  --surface: #ffffff;
+  --surface-2: #eef1f6;
+  --border: #d5dbe5;
+  --text: #0f172a;
+  --muted: #4b5563;
+  --accent: #b45309;
+  --on-accent: #ffffff;
+  --focus: #1d4ed8;
+  --ok: #166534;
+  --warn: #92400e;
+  --bad: #991b1b;
+}
+
+/* Lớp phủ trên video LUÔN tối (video có thể sáng/tối bất kỳ) → màu cố định */
+.reel {
+  --ov-text: #f8fafc;
+  --ov-muted: #cbd5e1;
+  --ov-glass: rgb(15 23 42 / 0.78);
+  --ov-ok: #86efac;
+  --ov-warn: #fcd34d;
+  --ov-bad: #fca5a5;
+  --ov-accent: #f5b935;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+button { font: inherit; }
+
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.visually-hidden {
+  position: absolute !important;
+  width: 1px; height: 1px;
+  padding: 0; margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ===== App shell: cột dọc 100dvh, rộng tối đa 480px ở giữa ===== */
+.app-shell {
+  height: 100dvh;
+  max-width: 480px;
+  margin-inline: auto;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border-inline: 1px solid var(--border);
+}
+
+/* ===== Header ===== */
+.app-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: calc(0.5rem + env(safe-area-inset-top, 0px)) 0.75rem 0.5rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.app-bar__title {
+  margin: 0;
+  font-size: clamp(0.95rem, 4vw, 1.1rem);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-bar__title > span[aria-hidden] { color: var(--accent); }
+
+.app-bar__actions {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-left: auto;
+}
+
+.icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  cursor: pointer;
+}
+
+/* ===== Case timeline (<details>) ===== */
+.case-timeline {
+  border-bottom: 1px solid var(--border);
+}
+
+.case-timeline__summary {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 44px;
+  padding: 0 0.75rem;
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 0.875rem;
+  list-style: none;
+}
+
+.case-timeline__summary::-webkit-details-marker { display: none; }
+.case-timeline[open] .case-timeline__summary { color: var(--text); }
+
+.case-timeline__body {
+  max-height: 40dvh;
+  overflow-y: auto;
+  padding: 0 0.75rem 0.75rem;
+}
+
+.case-timeline__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.6rem;
+}
+
+.case-timeline__item {
+  padding-left: 0.75rem;
+  border-left: 3px solid var(--accent);
+}
+
+.case-timeline__item time {
+  display: block;
+  font-size: 0.75rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.case-timeline__item p { margin: 0.15rem 0; font-size: 0.875rem; }
+.case-timeline__item small { color: var(--muted); font-size: 0.7rem; }
+
+.case-timeline__disclaimer {
+  margin: 0.75rem 0 0;
+  font-size: 0.75rem;
+  font-style: italic;
+  color: var(--muted);
+}
+
+/* ===== Filter bar ===== */
+.filter-bar {
+  display: grid;
+  gap: 0.4rem;
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.filter-row {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.filter-row::-webkit-scrollbar { display: none; }
+
+.filter-icon { flex-shrink: 0; color: var(--muted); }
+
+.chip {
+  flex-shrink: 0;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 0.85rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.chip--active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+
+.filter-count {
+  margin: 0;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+/* ===== Feed: phần còn lại của 100dvh, cuộn + snap từng reel ===== */
+.reel-feed {
+  flex: 1;
+  min-height: 0;
+  overflow-y: scroll;
+  scroll-snap-type: y mandatory;
+  overscroll-behavior-y: contain;
+  scrollbar-width: none;
+  background: #000;
+}
+
+.reel-feed::-webkit-scrollbar { display: none; }
+
+.feed-message {
+  flex: 1;
+  display: grid;
+  place-content: center;
+  margin: 0;
+  padding: 1.5rem;
+  text-align: center;
+  color: var(--muted);
+}
+
+/* ===== Một reel = toàn bộ chiều cao feed ===== */
+.reel {
+  position: relative;
+  height: 100%;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+  overflow: hidden;
+  background: #0b1220;
+  contain: layout paint;
+  color: var(--ov-text);
+}
+
+.reel__video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.reel__overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding-bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px));
+  background: linear-gradient(to top, rgb(0 0 0 / 0.8) 0%, transparent 50%);
+  pointer-events: none;
+}
+
+.reel__overlay > * { pointer-events: auto; }
+
+.reel__bottom {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding-inline: 0.75rem;
+}
+
+.reel__info {
+  min-width: 0;
+  display: grid;
+  gap: 0.35rem;
+  text-shadow: 0 1px 3px rgb(0 0 0 / 0.8);
+}
+
+.reel__title {
+  margin: 0;
+  font-size: 1rem;
+  line-height: 1.3;
+}
+
+.reel__stage {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--ov-muted);
+}
+
+.reel__message {
+  min-height: 1.1rem;
+  margin: 0.4rem 0.75rem 0;
+  font-size: 0.8rem;
+  color: var(--ov-accent);
+}
+
+.player-tag {
+  justify-self: start;
+  font-size: 0.75rem;
+  font-weight: 700;
+  padding: 0.2rem 0.55rem;
+  border-radius: 6px;
+}
+
+.player-tag--himass { background: #1e3a5f; color: #bfdbfe; }
+.player-tag--tanvuu { background: #3b1f4f; color: #e9d5ff; }
+
+/* ===== Recoil Telemetry HUD ===== */
+.hud-overlay {
+  padding: 0.5rem;
+  border-radius: 12px;
+  background: var(--ov-glass);
+  border: 1px solid rgb(255 255 255 / 0.12);
+  backdrop-filter: blur(6px);
+  text-shadow: none;
+}
+
+.hud-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.4rem;
+  margin: 0;
+}
+
+.hud-metric dt {
+  display: flex;
+  align-items: center;
+  gap: 0.2rem;
+  font-size: 0.65rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--ov-muted);
+}
+
+.hud-metric dd {
+  margin: 0.1rem 0 0;
+  font-family: ui-monospace, 'Cascadia Code', Consolas, monospace;
+  font-size: 0.9rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-metric dd small {
+  display: block;
+  font-size: 0.65rem;
+  font-weight: 500;
+  color: var(--ov-muted);
+}
+
+.hud-metric--ok dd { color: var(--ov-ok); }
+.hud-metric--warn dd { color: var(--ov-warn); }
+.hud-metric--bad dd { color: var(--ov-bad); }
+
+.hud-badge {
+  margin: 0.4rem 0 0;
+  font-size: 0.7rem;
+  color: var(--ov-muted);
+}
+
+.hud-badge strong { letter-spacing: 0.05em; }
+.hud-badge--ok strong { color: var(--ov-ok); }
+.hud-badge--warn strong { color: var(--ov-warn); }
+.hud-badge--bad strong { color: var(--ov-bad); }
+
+/* ===== Nút điều khiển reel ===== */
+.reel__actions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.reel-btn {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.15rem;
+  min-width: 48px;
+  min-height: 48px;
+  padding: 0.35rem;
+  border: 1px solid rgb(255 255 255 / 0.2);
+  border-radius: 999px;
+  background: var(--ov-glass);
+  color: var(--ov-text);
+  cursor: pointer;
+  backdrop-filter: blur(6px);
+  transition: transform 0.1s ease;
+}
+
+.reel-btn:active { transform: scale(0.92); }
+
+.reel-btn--endorse {
+  border-radius: 16px;
+  padding: 0.45rem 0.6rem;
+}
+
+.reel-btn--active {
+  border-color: var(--ov-accent);
+  color: var(--ov-accent);
+}
+
+.reel-btn__count {
+  font-size: 0.75rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ===== Telemetry ticker: GPU marquee ===== */
+.ticker {
+  overflow: hidden;
+  background: rgb(0 0 0 / 0.55);
+  border-bottom: 1px solid rgb(245 185 53 / 0.35);
+}
+
+.ticker-track {
+  display: flex;
+  width: max-content;
+  animation: marquee 22s linear infinite;
+  will-change: transform;
+}
+
+.ticker-group {
+  display: flex;
+  flex-shrink: 0;
+}
+
+.ticker-item {
+  padding: 0.35rem 1.1rem;
+  font-family: ui-monospace, 'Cascadia Code', Consolas, monospace;
+  font-size: 0.75rem;
+  letter-spacing: 0.05em;
+  color: var(--ov-accent);
+  white-space: nowrap;
+}
+
+@keyframes marquee {
+  from { transform: translate3d(0, 0, 0); }
+  to   { transform: translate3d(-50%, 0, 0); }
+}
+
+/* ===== Spinner (Loader2) ===== */
+.spin { animation: spin 0.9s linear infinite; }
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+/* ===== WCAG 2.2 — giảm chuyển động ===== */
+@media (prefers-reduced-motion: reduce) {
+  .ticker-track { animation: none; transform: none; }
+  .spin { animation: none; }
+  .reel-btn { transition: none; }
+}
