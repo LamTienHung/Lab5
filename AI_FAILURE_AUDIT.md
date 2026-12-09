@@ -1,278 +1,158 @@
-# AI Failure Audit — UIT S3T Lab 5
+# AI Failure Audit — Lab 5 (Real-time & Agentic Web)
 
-> Ghi lại các đoạn code / hướng dẫn **sai thật sự** do AI (Claude) sinh ra hoặc lỗi trong code contract
-> mà AI/slide đưa ra trong quá trình làm Lab 5, nguyên nhân gốc, bản sửa đã kiểm chứng và bằng chứng.
-> Công cụ AI: Claude (claude.ai). Người kiểm chứng: Lâm Tiến Hưng.
+> Ghi lại các lần AI (trợ lý code) đề xuất sai/lỗi thời trong quá trình làm Lab 5,
+> cách phát hiện, cách sửa và bài học rút ra. Mỗi mục được kiểm chứng bằng chạy thật
+> (DevTools, terminal, npm, Lighthouse) — không dựa vào lời AI.
 
-## Bảng tổng hợp
-
-| ID | Bài | Loại lỗi | Mô tả ngắn | Trạng thái |
-|---|---|---|---|---|
-| AI-001 | EX3 | `OTHER` — API lỗi thời | Contract WebMCP trong slide/AI dùng API cũ (`navigator.modelContext`, `parameters`, `unregisterTool`) | ✅ Đã sửa |
-| AI-002 | EX2/EX3 | `REACTIVE-LOOP` (biến thể cleanup) | `pusher.unsubscribe()` vô điều kiện → lỗi *WebSocket is already in CLOSING or CLOSED state* | ✅ Đã sửa |
-| AI-003 | Git | `OTHER` — sai shell | Commit message dùng `\$inc` (cú pháp Bash) trên PowerShell | ✅ Đã sửa |
-| AI-004 | EX3 | `OTHER` — sai lệnh hệ thống | `Copy-Item -Recurse ... -Exclude node_modules` copy lồng thư mục & không loại trừ node_modules | ✅ Đã sửa |
-| AI-005 | EX1 | `OTHER` — CSS layout | `.app-bar` fixed full-width làm tiêu đề lệch khỏi cột reel 480px | ✅ Đã sửa |
-| AI-006 | EX2 | `OTHER` — CSS layout | Bong bóng chat người khác bị kéo giãn hết chiều ngang | ✅ Đã sửa |
-| AI-007 | HW1 | `OTHER` — thiết kế bảo mật | Contract slide 30 `voterHash = sha256(req.ip + req.user.uid)` phá idempotent & dò ngược được | ✅ Đã sửa |
-| AI-008 | HW2 | `DEAD-DEPENDENCY` — package hallucination | Contract slide 31 `import { client } from '@webmcp/runtime'` — gói không tồn tại (npm 404) | ✅ Đã sửa |
-| AI-009 | HW2 | `UNGUARDED-AGENT` | Contract slide 31 `await client.requestUserInteraction()` không kiểm tra kết quả → từ chối vẫn ghi | ✅ Đã sửa |
-| AI-010 | HW1 | `OTHER` — phiên bản bịa | AI ghi `"lucide-react": "^0.500.0"` trong khi bản hiện hành là 1.x | ✅ Đã sửa |
-
-**Loại lỗi tham chiếu (Slide 29):**
-`REACTIVE-LOOP` · `FIREBASE-V8` · `MONGOOSE-CALLBACK` · `DEAD-DEPENDENCY` · `UNGUARDED-AGENT` · `OTHER`
+**Định dạng mỗi mục:** Bối cảnh → AI đề xuất → Vấn đề → Phát hiện bằng → Sửa → Bài học.
 
 ---
 
-## Phần A — Exercises (Ex 0.1 → 3.2)
+## Part A — Exercises (Ex0.1 → Ex3.2)
 
-### AI-001 — Contract WebMCP lỗi thời (navigator vs document)
-- **Bài / File:** `EX3/src/agent/modelContext.js`, `EX3/src/hooks/useEvidenceMcp.js`
-- **Loại lỗi:** `OTHER` (API hallucination / tài liệu lỗi thời)
-- **Code sai (theo slide 18, 27):**
-  ```js
-  navigator.modelContext.registerTool({
-    name: 'searchEvidenceClips',
-    parameters: { type: 'object', properties: { player: { type: 'string' } } },
-    readOnlyHint: true,
-    execute: async ({ player }) => queryClips(player),
-  });
-  return () => navigator.modelContext.unregisterTool('searchEvidenceClips');
-  ```
-- **Triệu chứng:** Đối chiếu đặc tả W3C WebMCP & tài liệu Chrome hiện tại: `modelContext` nằm trên `document`;
-  tham số khai báo bằng `inputSchema`; `readOnlyHint` nằm trong `annotations`; không còn `unregisterTool` —
-  gỡ tool bằng `AbortSignal` truyền vào `registerTool()`. Code theo slide sẽ không đăng ký đúng trên Chrome bật cờ WebMCP.
-- **Nguyên nhân gốc:** Đặc tả WebMCP còn thử nghiệm và thay đổi nhanh; slide và AI dựa trên bản nháp cũ.
-- **Bản sửa:** Lớp tương thích hỗ trợ cả hai chuẩn + mock cho dev:
-  ```js
-  export function getModelContext() {
-    if (document.modelContext) return document.modelContext;               // chuẩn mới
-    if ('modelContext' in navigator) return navigator.modelContext;         // chuẩn cũ (slide)
-    return null;
-  }
-  export function registerTool(tool) {
-    const mc = getModelContext();
-    if (!mc) return () => {};
-    const controller = new AbortController();
-    mc.registerTool(tool, { signal: controller.signal });
-    return () => {
-      controller.abort();
-      if (typeof mc.unregisterTool === 'function') mc.unregisterTool(tool.name);
-    };
-  }
-  // Tool: inputSchema + annotations: { readOnlyHint: true }
-  ```
-- **Cách kiểm chứng:** Console: `__webmcp.list()` → 2 tool; `__webmcp.call('searchEvidenceClips', { player: 'Himass', limit: 3 })` → `{ ok: true, count: 3 }`; không có lỗi "Tool already registered" khi StrictMode mount 2 lần (chứng minh cleanup chạy).
+### AI-001 — Dùng API WebMCP đã lỗi thời
 
----
+- **Bối cảnh:** Đăng ký tool cho agent trên trang theo W3C WebMCP.
+- **AI đề xuất:** API dạng cũ (`navigator.modelContext.provideContext(...)`, schema tự chế).
+- **Vấn đề:** Spec hiện tại dùng `document.modelContext` (fallback `navigator.modelContext`), tool khai báo `inputSchema` (JSON Schema), `annotations` (`readOnlyHint`, `untrustedContentHint`, `consequentialHint`), huỷ đăng ký bằng `AbortSignal`, `execute(input, client)`.
+- **Phát hiện bằng:** Đối chiếu bản spec W3C mới nhất.
+- **Sửa:** Viết lại theo spec; thêm mock dev `window.__webmcp` (list/schema/call) để test khi trình duyệt chưa hỗ trợ.
+- **Bài học:** API "agentic web" thay đổi nhanh — luôn kiểm tra spec gốc, không tin trí nhớ của AI.
 
-### AI-002 — Cleanup Pusher gửi frame lên socket đã đóng
-- **Bài / File:** `EX2/client/src/hooks/useRealtimeRoom.js`, `EX3/src/hooks/useRealtimeRoom.js`
-- **Loại lỗi:** `REACTIVE-LOOP` (biến thể: cleanup không an toàn)
-- **Code sai (bám contract slide 26):**
-  ```js
-  return () => {
-    channel.unbind_all();
-    pusher.unsubscribe(channelName);   // gọi cả khi socket chưa mở / đã đóng
-    pusher.disconnect();
-  };
-  ```
-- **Triệu chứng:** Console đỏ `WebSocket is already in CLOSING or CLOSED state` (`useRealtimeRoom.js:43`) mỗi khi Vite HMR / StrictMode remount lúc socket đang bắt tay.
-- **Nguyên nhân gốc:** `unsubscribe()` gửi frame `pusher:unsubscribe` lên socket; khi cleanup chạy trước lúc kết nối xong, socket đã ở trạng thái CLOSING.
-- **Bản sửa:**
-  ```js
-  return () => {
-    channel.unbind_all();
-    if (pusher.connection.state === 'connected') {
-      pusher.unsubscribe(channelName);
-    }
-    pusher.connection.unbind_all();
-    pusher.disconnect();   // server tự huỷ mọi subscription của kết nối
-  };
-  ```
-- **Cách kiểm chứng:** F5 + lưu file nhiều lần → Console còn 0 lỗi; DevTools Network → Socket: vẫn đúng 1 kết nối Pusher mở qua 20 tin (`docs/sprint3-single-websocket.png`).
+### AI-002 — Pusher unsubscribe trên socket đang đóng
+
+- **Bối cảnh:** Cleanup `useEffect` của hook realtime (StrictMode mount 2 lần).
+- **AI đề xuất:** `unsubscribe()` rồi `disconnect()` trong cleanup.
+- **Vấn đề:** Gửi frame lên socket đang đóng → console `WebSocket is already in CLOSING or CLOSED state`.
+- **Phát hiện bằng:** Console DevTools khi reload / đổi phòng.
+- **Sửa:** Bỏ thao tác gửi frame khi sắp ngắt (bản cuối xem AI-014).
+- **Bài học:** Thứ tự teardown quan trọng như thứ tự setup.
+
+### AI-003 — Lệnh `$inc` bị PowerShell nuốt mất
+
+- **Bối cảnh:** Test atomic update bằng `mongosh --eval` trên Windows.
+- **AI đề xuất:** Escape kiểu bash `\$inc` trong chuỗi nháy kép.
+- **Vấn đề:** PowerShell nội suy `$inc` thành biến rỗng; `\` không phải ký tự escape của PowerShell.
+- **Phát hiện bằng:** Lệnh chạy không lỗi nhưng dữ liệu không đổi.
+- **Sửa:** Bọc toàn bộ biểu thức bằng **nháy đơn** `'...'`.
+- **Bài học:** Lệnh shell phải viết đúng cho shell người dùng đang dùng (PowerShell ≠ bash).
+
+### AI-004 — `Copy-Item -Exclude` không loại được `node_modules`
+
+- **Bối cảnh:** Sao chép project exercise sang thư mục mới.
+- **AI đề xuất:** `Copy-Item -Recurse -Exclude node_modules`.
+- **Vấn đề:** `-Exclude` chỉ áp cho cấp đầu → vẫn chép `node_modules`, còn tạo thư mục lồng nhau.
+- **Phát hiện bằng:** Kiểm tra cây thư mục sau khi chép.
+- **Sửa:** `robocopy SRC DST /E /XD node_modules`.
+- **Bài học:** Kiểm tra kết quả lệnh file-system, đừng giả định.
+
+### AI-005 — App-bar EX1 lệch bố cục
+
+- **Bối cảnh:** Thanh tiêu đề giao diện EX1.
+- **AI đề xuất:** Layout flex không giới hạn co giãn.
+- **Vấn đề:** Thanh bị đẩy/lệch khi nội dung dài hoặc màn hình hẹp.
+- **Phát hiện bằng:** Kiểm tra trực quan ở nhiều kích thước.
+- **Sửa:** Grid/flex có `min-width: 0`, cắt chữ bằng ellipsis.
+- **Bài học:** Luôn thử layout ở nhiều độ rộng.
+
+### AI-006 — Bong bóng chat bị kéo giãn hết chiều ngang
+
+- **Bối cảnh:** Danh sách tin nhắn dạng flex column.
+- **AI đề xuất:** Bubble là con trực tiếp của flex column, không đặt `align-self`.
+- **Vấn đề:** Mặc định `align-items: stretch` → bubble rộng full khung.
+- **Phát hiện bằng:** Nhìn giao diện.
+- **Sửa:** `align-self: flex-start | flex-end` + `max-width` cho bubble.
+- **Bài học:** Nhớ giá trị mặc định của flexbox.
 
 ---
 
-### AI-003 — Escape sai shell trong commit message
-- **Bài / File:** Lệnh git commit EX1
-- **Loại lỗi:** `OTHER`
-- **Code sai:**
-  ```powershell
-  git commit -m "feat(ex1): Express 5 + Mongoose 8 reels API with atomic \$inc endorse"
-  ```
-- **Triệu chứng:** Trong PowerShell, `\` không phải ký tự escape; `$inc` trong chuỗi nháy kép bị hiểu là biến rỗng → message mất chữ `$inc`.
-- **Nguyên nhân gốc:** AI sinh lệnh theo cú pháp Bash, không tính tới môi trường Windows PowerShell của người dùng.
-- **Bản sửa:**
-  ```powershell
-  git commit -m 'feat(ex1): Express 5 + Mongoose 8 reels API with atomic $inc endorse'
-  ```
-- **Cách kiểm chứng:** `git log --oneline` hiển thị đúng `$inc`.
+## Part B — Homeworks (HW1 → HW3)
+
+### AI-007 — `voterHash` ghép IP + uid (HW1)
+
+- **Bối cảnh:** Chống vote trùng (idempotent endorse).
+- **AI đề xuất:** Hash `ip + uid`.
+- **Vấn đề:** Cùng user đổi mạng → hash mới → vote lần nữa; IP là dữ liệu cá nhân không cần thiết.
+- **Phát hiện bằng:** Stress test + rà logic.
+- **Sửa:** HMAC-SHA256(uid) với pepper `VOTER_HASH_SALT`; unique compound index → E11000 trả 409.
+- **Bài học:** Khoá idempotency phải dựa trên danh tính ổn định, không dựa vào mạng.
+
+### AI-008 — Gói `@webmcp/runtime` không tồn tại (HW2)
+
+- **Bối cảnh:** Cài thư viện WebMCP.
+- **AI đề xuất:** `npm install @webmcp/runtime`.
+- **Vấn đề:** npm trả **404** — gói do AI bịa ra.
+- **Phát hiện bằng:** Chạy `npm install`.
+- **Sửa:** Dùng API trình duyệt trực tiếp + mock `window.__webmcp`.
+- **Bài học:** Kiểm tra gói tồn tại trên npm trước khi đưa vào code.
+
+### AI-009 — Không kiểm tra kết quả consent (HW2)
+
+- **Bối cảnh:** Tool có `consequentialHint` cần người dùng đồng ý.
+- **AI đề xuất:** Gọi xin consent rồi thực thi luôn.
+- **Vấn đề:** Người dùng từ chối nhưng hành động vẫn chạy.
+- **Phát hiện bằng:** Test bấm "Từ chối" qua mock WebMCP.
+- **Sửa:** Kiểm tra kết quả consent, từ chối → trả lỗi, không thực thi.
+- **Bài học:** Cổng an toàn chỉ có giá trị khi kết quả của nó được tôn trọng.
+
+### AI-010 — Đoán phiên bản `lucide-react ^0.500.0`
+
+- **Bối cảnh:** Thêm icon library.
+- **AI đề xuất:** `"lucide-react": "^0.500.0"`.
+- **Vấn đề:** Phiên bản đoán, không khớp registry hiện tại.
+- **Phát hiện bằng:** `npm view lucide-react version`.
+- **Sửa:** Dùng `^1.89.0` theo registry.
+- **Bài học:** Lấy phiên bản từ registry, không từ trí nhớ AI.
+
+### AI-011 — `aria-expanded` đặt trên drawer thay vì nút toggle (HW3)
+
+- **Bối cảnh:** Room drawer ở chế độ hẹp (container query ≤ 600px).
+- **AI đề xuất:** Theo mẫu slide 32, gắn `aria-expanded` lên `<nav>` drawer.
+- **Vấn đề:** `aria-expanded` thuộc về **phần tử điều khiển** (nút), không thuộc vùng bị mở/đóng → screen reader đọc sai chỗ.
+- **Phát hiện bằng:** Đối chiếu WAI-ARIA Authoring Practices (Disclosure pattern).
+- **Sửa:** Nút ☰ mang `aria-expanded={drawerOpen}` + `aria-controls="room-drawer"`; drawer chỉ dùng `id` và `data-open` cho CSS; Esc đóng, chọn phòng tự đóng.
+- **Bài học:** Slide minh hoạ không phải chuẩn — ARIA phải đối chiếu spec.
+
+### AI-012 — Cleanup Pusher gỡ cả listener nội bộ (HW3)
+
+- **Bối cảnh:** Cleanup khi đổi phòng / StrictMode.
+- **AI đề xuất:** `pusher.connection.unbind_all()` trong cleanup.
+- **Vấn đề:** Xoá luôn listener **nội bộ** của pusher-js (ping/pong) → lỗi ping, kết nối chập chờn.
+- **Phát hiện bằng:** Console DevTools khi đổi phòng liên tục.
+- **Sửa:** Chỉ `unbind` đúng handler của mình (giữ tham chiếu hàm).
+- **Bài học:** Cleanup chỉ gỡ những gì mình đã gắn.
+
+### AI-013 — Start script dùng `--env-file=.env` trên Render (HW3)
+
+- **Bối cảnh:** Deploy `HW3/server` lên Render.
+- **AI đề xuất:** Dùng `node --env-file=.env server.js` cho cả `dev` và `start`.
+- **Vấn đề:** `.env` không được commit → trên Render không có file → server không khởi động.
+- **Phát hiện bằng:** Rà checklist deploy trước khi tạo Web Service.
+- **Sửa:** `start` = `node server.js`; biến môi trường khai báo trên Render; service account qua `FIREBASE_SERVICE_ACCOUNT_BASE64`.
+- **Bài học:** Script production không phụ thuộc file chỉ có ở máy dev.
+
+### AI-014 — Mỗi lần đổi phòng tạo Pusher client mới → nhiều WebSocket (HW3)
+
+- **Bối cảnh:** Yêu cầu "1 WebSocket duy nhất" khi gửi 20 tin và chuyển phòng.
+- **AI đề xuất:** `new Pusher(...)` trong `useEffect([roomId])`, cleanup `disconnect()`.
+- **Vấn đề:** Mỗi lần đổi phòng mở 1 socket mới (Network → Socket: 7 rồi 13 kết nối). Kiểm tra ở EX3 chỉ đếm "1 Pending" nên bỏ sót.
+- **Phát hiện bằng:** DevTools → Network → Socket trên bản production Vercel.
+- **Sửa:** Một Pusher client dùng chung cấp module (`getPusher()`); đổi phòng chỉ `subscribe`/`unsubscribe`, không bao giờ `disconnect()`. Kết quả: **1 socket** sau Ctrl+F5 + nhiều lần đổi phòng.
+- **Bài học:** Kiểm tra đúng tiêu chí đề (tổng số socket), không phải tiêu chí dễ đạt hơn.
 
 ---
 
-### AI-004 — Lệnh copy thư mục sai trên PowerShell
-- **Bài / File:** Tạo `EX3` từ `EX2/client`
-- **Loại lỗi:** `OTHER`
-- **Code sai:**
-  ```powershell
-  Copy-Item -Recurse EX2/client EX3 -Exclude node_modules
-  ```
-- **Triệu chứng:** (1) `EX3` đã tồn tại → bị copy lồng thành `EX3\client\...`, `npm install` báo `ENOENT package.json`; (2) `-Exclude` trong PowerShell 5 không loại trừ thư mục con sâu → nguy cơ copy cả `node_modules`.
-- **Nguyên nhân gốc:** AI không tính hành vi khác nhau của `Copy-Item` khi đích đã tồn tại và giới hạn của `-Exclude`.
-- **Bản sửa:**
-  ```powershell
-  Remove-Item -Recurse -Force EX3\client
-  robocopy EX2\client EX3 /E /XD node_modules
-  ```
-- **Cách kiểm chứng:** `Get-ChildItem -Force EX3` → có `package.json`, `src`, không có thư mục `client`.
+## Bảng mẫu lỗi đã phòng ngừa
 
----
-
-### AI-005 — App bar EX1 lệch khỏi cột reel
-- **Bài / File:** `EX1/client/src/styles/Reels.css`
-- **Loại lỗi:** `OTHER`
-- **Code sai:**
-  ```css
-  .app-bar { position: fixed; inset: 0 0 auto 0; }
-  ```
-- **Triệu chứng:** Trên desktop, cột reel rộng 480px ở giữa nhưng tiêu đề `#JusticeForHimassTanVuu` dính mép trái màn hình, bị cắt chữ.
-- **Nguyên nhân gốc:** AI đặt app bar theo viewport thay vì theo cột nội dung.
-- **Bản sửa:**
-  ```css
-  .app-bar {
-    position: fixed; top: 0; left: 50%; transform: translateX(-50%);
-    width: 100%; max-width: 480px;
-  }
-  ```
-- **Cách kiểm chứng:** Ảnh chụp trước/sau — tiêu đề nằm gọn trên khung video.
-
----
-
-### AI-006 — Bong bóng chat bị kéo giãn
-- **Bài / File:** `EX2/client/src/styles/ChatWorkspace.css`
-- **Loại lỗi:** `OTHER`
-- **Code sai:**
-  ```css
-  .chat-list { display: flex; flex-direction: column; }
-  .chat-bubble { max-width: min(75%, 560px); }   /* thiếu align-self */
-  ```
-- **Triệu chứng:** Tin của người khác chiếm gần hết chiều ngang (flex item mặc định `align-items: stretch`).
-- **Nguyên nhân gốc:** AI chỉ đặt `align-self: flex-end` cho tin của mình, quên tin của người khác.
-- **Bản sửa:**
-  ```css
-  .chat-bubble { align-self: flex-start; max-width: min(75%, 560px); }
-  ```
-- **Cách kiểm chứng:** Mở 2 cửa sổ (thường + ẩn danh), bong bóng co theo nội dung.
-
----
-
-## Phần B — Homeworks
-
-### AI-007 — voterHash theo contract slide 30 vừa yếu vừa phá idempotent
-- **Bài / File:** `HW1/server/lib/voterHash.js`, `HW1/server/models/AppealSignature.js`
-- **Loại lỗi:** `OTHER` (thiết kế bảo mật trong code contract)
-- **Code theo contract (slide 30):**
-  ```js
-  voterHash = sha256(req.ip + req.user.uid);
-  ```
-- **Vấn đề:**
-  1. IP nằm trong khoá idempotent → cùng 1 tài khoản đổi mạng (wifi ↔ 4G) ra hash khác → **ủng hộ được nhiều lần**.
-  2. SHA-256 không có khoá bí mật → ai có danh sách uid/IP đều tính lại được hash → **lộ ai đã ủng hộ clip nào**.
-- **Nguyên nhân gốc:** Contract gộp hai mục đích khác nhau (khoá idempotent theo người dùng và dấu vết chống lạm dụng theo IP) vào một hash, và bỏ qua pepper.
-- **Bản sửa:**
-  ```js
-  // Khoá idempotent: 1 tài khoản = 1 hash, có pepper bí mật
-  computeVoterHash(uid) = HMAC_SHA256(VOTER_HASH_SALT, `uid:${uid}`)
-  // IP lưu riêng, chỉ để phát hiện lạm dụng
-  computeIpHash(ip)     = HMAC_SHA256(VOTER_HASH_SALT, `ip:${ip}`)
-  // Unique index giữ nguyên: { reelId: 1, voterHash: 1 }
-  ```
-  Kèm: kiểm tra `VOTER_HASH_SALT` ≥ 32 ký tự khi khởi động; `app.set('trust proxy', 1)` để `req.ip` đúng sau proxy;
-  ghi `AppealSignature` + `$inc` trong cùng một **transaction** để không bao giờ có chữ ký mà thiếu lượt đếm.
-- **Cách kiểm chứng:** `npm run stress -- <reelId> 50 5` →
-  Test A (1 tài khoản × 50 request): Δ = 1, `{200: 1, 409: 49}`;
-  Test B (5 tài khoản): Δ = 5; Test C (không token): 401 (`docs/hw1-idempotent-stress.png`).
-
----
-
-### AI-008 — Import gói `@webmcp/runtime` không tồn tại
-- **Bài / File:** `HW2/client/src/agent/modelContext.js`, `HW2/client/src/agent/draftCommunityAppeal.js`
-- **Loại lỗi:** `DEAD-DEPENDENCY` (package hallucination)
-- **Code theo contract (slide 31):**
-  ```js
-  import { client } from '@webmcp/runtime';
-  // ...
-  await client.requestUserInteraction({ reason: 'Generate & stage community appeal' });
-  ```
-- **Triệu chứng:** `npm view @webmcp/runtime` → `404 Not Found — '@webmcp/runtime@*' is not in this registry`.
-  Copy theo slide → Vite báo lỗi *Failed to resolve import* ngay khi chạy.
-- **Nguyên nhân gốc:** Tên gói được bịa ra cho hợp lý. Trong WebMCP, `client` là tham số thứ hai mà trình duyệt truyền vào
-  `execute(input, client)`, không phải module import.
-- **Bản sửa:**
-  ```js
-  execute: async (input = {}, client) => {
-    // ...
-    const confirmed = await requestConsent(client, buildConsentMessage(draft, user));
-    // ...
-  }
-  // requestConsent dùng client.requestUserInteraction nếu có, nếu không thì hộp xác nhận của trang
-  ```
-- **Cách kiểm chứng:** `npm view @webmcp/runtime` (404); app chạy không cần gói ngoài; `__webmcp.call('draftCommunityAppeal', …)` hiện hộp xác nhận.
-
----
-
-### AI-009 — Consent gate không kiểm tra kết quả
-- **Bài / File:** `HW2/client/src/agent/draftCommunityAppeal.js`
-- **Loại lỗi:** `UNGUARDED-AGENT`
-- **Code theo contract (slide 31):**
-  ```js
-  await client.requestUserInteraction({ reason: 'Generate & stage community appeal' });
-  return stageAppealPayload(reelId, verifiedData);   // chạy dù người dùng từ chối
-  ```
-- **Triệu chứng:** Kết quả consent bị bỏ qua → người dùng bấm *Từ chối* thì đơn vẫn được lưu. Consent chỉ còn là hình thức (Slide 29 mục 05).
-- **Nguyên nhân gốc:** Contract coi lời gọi consent là đủ, không xử lý giá trị trả về.
-- **Bản sửa:**
-  ```js
-  const confirmed = await requestConsent(client, buildConsentMessage(draft, user));
-  if (!confirmed) {
-    throw new Error('Action canceled by user');   // không có request nào được gửi
-  }
-  const saved = await createAppealDraft(draft, 'agent');
-  ```
-  Kèm: validate Zod + chặn link/prompt injection TRƯỚC consent; hộp xác nhận hiện nguyên văn nội dung; rate limit 10s.
-- **Cách kiểm chứng:** Gọi tool hợp lệ → bấm Cancel → Console `Uncaught Error: Action canceled by user`, panel nhật ký "Người dùng huỷ",
-  danh sách bản nháp không tăng (`docs/hw2-agent-log.png`, `docs/hw2-agent-draft.png`).
-
----
-
-### AI-010 — Phiên bản `lucide-react` bịa
-- **Bài / File:** `HW1/client/package.json`
-- **Loại lỗi:** `OTHER` (version hallucination)
-- **Code sai:**
-  ```json
-  "lucide-react": "^0.500.0"
-  ```
-- **Triệu chứng:** `npm view lucide-react version` → `1.89.0`. Range `^0.500.0` chỉ nhận 0.x, không bao giờ lên 1.x → kẹt ở bản cũ.
-- **Nguyên nhân gốc:** AI đoán số phiên bản từ trí nhớ thay vì tra registry.
-- **Bản sửa:** `npm install lucide-react@latest` (HW1), và từ HW2 tra `npm view <pkg> version` trước khi ghi `package.json`:
-  ```json
-  "lucide-react": "^1.89.0"
-  ```
-- **Cách kiểm chứng:** `npm ls lucide-react` hiển thị 1.x; app hiển thị icon bình thường.
-
-<!-- HW3: thêm AI-011 trở đi ngay dưới đây -->
-
----
-
-## Các mẫu hallucination trong Slide 29 đã chủ động phòng tránh
-
-Không phát sinh lỗi vì đã áp dụng chuẩn ngay từ đầu (ghi lại để đối chiếu khi defense):
-
-| Slide 29 | Mẫu sai thường gặp | Cách làm trong repo | File |
-|---|---|---|---|
-| 01 Reactive Loop | `useEffect(..., [roomId, messages])` | deps `[roomId, dispatch]` + `APPEND_MESSAGE` | `EX2/client/src/hooks/useRealtimeRoom.js` |
-| 02 Firebase v8 | `firebase.initializeApp()`, `firebase.auth()` | `initializeApp` + `getAuth` modular | `EX2/client/src/lib/firebase.js`, `HW1/client/src/lib/firebase.js` |
-| 03 Mongoose callbacks | `findById(id, (err, doc) => …)`, `useNewUrlParser` | `await` + Express 5 error handler | `EX1/server/db.js`, `HW1/server/routes/reels.js` |
-| 04 Dead dependencies | `react-ticker`, `@material-ui/core`, `phosphor-react` | CSS `@keyframes marquee` + `translate3d`; `lucide-react` | `HW1/client/src/components/TelemetryTicker.jsx` |
-| 05 Unguarded agent | Tool mutate không hỏi người dùng | `requestConsent()` + kiểm tra kết quả trước mọi network request | `EX3/src/agent/sendSupportMessage.js`, `HW2/client/src/agent/draftCommunityAppeal.js` |
+| # | Mẫu sai | Cách chặn |
+|---|---|---|
+| AI-001, AI-008 | API/gói "agentic" lỗi thời hoặc bịa | Đối chiếu spec W3C; `npm view` trước khi cài |
+| AI-002, AI-012 | Teardown sai thứ tự / gỡ tài nguyên thư viện | Chỉ gỡ handler của mình, không gửi frame khi socket sắp đóng |
+| AI-003, AI-004 | Lệnh shell kiểu bash trên PowerShell | Nháy đơn; `robocopy /XD` |
+| AI-005, AI-006 | Bỏ qua mặc định CSS (flex stretch, min-width) | Test nhiều độ rộng; `align-self`, `min-width: 0` |
+| AI-007 | Khoá idempotency dựa vào IP | HMAC(uid) + pepper + unique index |
+| AI-009 | Bỏ qua kết quả consent | Kiểm tra kết quả trước khi thực thi |
+| AI-010 | Đoán phiên bản thư viện | Lấy từ registry |
+| AI-011 | ARIA theo slide minh hoạ | Đối chiếu WAI-ARIA APG |
+| AI-013 | Script `start` đọc file `.env` | `start` chỉ dùng `process.env` |
+| AI-014 | Tạo client realtime trong effect phụ thuộc state | Singleton cấp module; effect chỉ subscribe/unsubscribe |
