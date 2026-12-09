@@ -6,58 +6,67 @@ import { fetchMessages } from '../lib/api.js';
 
 const PUSHER_KEY = import.meta.env.VITE_PUSHER_KEY;
 const PUSHER_CLUSTER = import.meta.env.VITE_PUSHER_CLUSTER;
-const MESSAGE_EVENT = 'new-message'; // khớp server lib/pusher.js
+const MESSAGE_EVENT = 'new-message';
 
-// Leak-free realtime room hook
-// - deps CHỈ [roomId, dispatch] → KHÔNG có messages → không reconnect mỗi tin nhắn
-// - handler chỉ dispatch (không đọc state)
-// - cleanup: gỡ ĐÚNG handler của mình → disconnect()
-//   • KHÔNG pusher.connection.unbind_all(): gỡ cả listener nội bộ của pusher-js → ping gửi lên socket chết
-//   • KHÔNG pusher.unsubscribe() trước disconnect(): race với socket đang đóng;
-//     disconnect() đóng socket → server Pusher tự huỷ mọi subscription của kết nối
+/*
+ * MỘT Pusher client cho toàn app = MỘT WebSocket.
+ * Đổi phòng chỉ subscribe/unsubscribe channel trên socket đang mở,
+ * không bao giờ disconnect → không mở socket mới, không race CLOSING.
+ */
+let pusherClient = null;
+
+function getPusher() {
+  if (!pusherClient) {
+    pusherClient = new Pusher(PUSHER_KEY, { cluster: PUSHER_CLUSTER });
+  }
+  return pusherClient;
+}
+
 export function useRealtimeRoom(roomId) {
   const dispatch = useAppDispatch();
 
-  // 1) WebSocket subscription — đúng 1 kết nối / phòng đang mở
+  // Realtime: subscribe channel của phòng hiện tại trên socket dùng chung
   useEffect(() => {
     if (!roomId) return;
+
     if (!PUSHER_KEY || !PUSHER_CLUSTER) {
-      console.error('Thiếu VITE_PUSHER_KEY / VITE_PUSHER_CLUSTER trong .env');
+      console.error('[chat] Thiếu VITE_PUSHER_KEY / VITE_PUSHER_CLUSTER trong .env');
       dispatch({ type: ActionTypes.SET_CONNECTION, payload: 'failed' });
       return;
     }
 
+    const pusher = getPusher();
     const channelName = `room-${roomId}`;
-    const pusher = new Pusher(PUSHER_KEY, { cluster: PUSHER_CLUSTER });
 
-    const handleStateChange = ({ current }) => {
+    const handleStateChange = ({ current }) =>
       dispatch({ type: ActionTypes.SET_CONNECTION, payload: current });
-    };
-    const handleMessage = (data) => {
+    const handleMessage = (data) =>
       dispatch({ type: ActionTypes.APPEND_MESSAGE, payload: data });
-    };
 
+    // Socket có thể đã connected từ phòng trước → đồng bộ trạng thái hiện tại ngay
+    dispatch({ type: ActionTypes.SET_CONNECTION, payload: pusher.connection.state });
     pusher.connection.bind('state_change', handleStateChange);
+
     const channel = pusher.subscribe(channelName);
     channel.bind(MESSAGE_EVENT, handleMessage);
 
-    // Mandatory teardown: chống tích tụ socket
     return () => {
+      // Chỉ gỡ listener của mình + rời channel; socket vẫn mở cho phòng kế tiếp
       channel.unbind(MESSAGE_EVENT, handleMessage);
+      pusher.unsubscribe(channelName);
       pusher.connection.unbind('state_change', handleStateChange);
-      pusher.disconnect();
     };
-  }, [roomId, dispatch]); // NO [messages]
+  }, [roomId, dispatch]);
 
-  // 2) Lịch sử tin nhắn của phòng (fetch có AbortController)
+  // Lịch sử: tải lại mỗi khi đổi phòng, hủy request cũ nếu đổi nhanh
   useEffect(() => {
     if (!roomId) return;
     const controller = new AbortController();
 
     fetchMessages(roomId, { signal: controller.signal })
-      .then((messages) => {
-        dispatch({ type: ActionTypes.SET_HISTORY, payload: { roomId, messages } });
-      })
+      .then((messages) =>
+        dispatch({ type: ActionTypes.SET_HISTORY, payload: { roomId, messages } }),
+      )
       .catch((err) => {
         if (err.name !== 'AbortError') console.error('[chat] history failed:', err);
       });
