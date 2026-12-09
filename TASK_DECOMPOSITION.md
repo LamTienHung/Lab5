@@ -1,7 +1,7 @@
 # Task Decomposition — UIT S3T Lab 5
 
 > Trạng thái: ⬜ chưa làm · 🟨 đang làm · ✅ xong
-> Cập nhật lần cuối: sau HW2.
+> Cập nhật lần cuối: sau HW3.
 
 ## Tổng quan
 
@@ -13,7 +13,7 @@
 | Ex 3.1 + 3.2 | WebMCP + Consent Gate + llms.txt + refactor | `EX3/` | ✅ |
 | HW1 | Telemetry Reels + Idempotent Endorse | `HW1/` | ✅ |
 | HW2 | Agentic WebMCP Evidence & Chat Copilot | `HW2/` | ✅ |
-| HW3 | Multi-Room Chat & Production Deploy | `HW3/` | ⬜ |
+| HW3 | Multi-Room Chat & Production Deploy | `HW3/` | ✅ |
 
 ---
 
@@ -124,6 +124,8 @@
 - [x] Agent gửi tin → hộp xác nhận → chỉ gửi khi người dùng đồng ý; tin hiện nhãn Agent
 - [x] ≥ 2 commit nguyên tử
 
+> Ghi chú: ở HW3 tiêu chí được siết lại thành "1 kết nối **cho cả phiên**, kể cả khi đổi phòng" — xem `AI_FAILURE_AUDIT.md` AI-014.
+
 ---
 
 ## HW1 — Telemetry Reels Platform
@@ -200,12 +202,48 @@
 ---
 
 ## HW3 — Multi-Room Real-Time Chat & Production Deploy
+
+**Production:**
+- Client (Vercel): https://lab5-ebon.vercel.app
+- Server (Render): https://lab5-hw3-server.onrender.com — health: `/api/health`
+- Database: MongoDB Atlas M0 (Singapore), DB `lab5_hw3`
+
+### Backend
 | # | Task | Acceptance Criteria | Trạng thái |
 |---|---|---|---|
-| H3.1 | Multi-room | Room A (Community Appeal Hub), Room B (Hẹn Hò Nhưng Không Yêu) | ⬜ |
-| H3.2 | Token guard | 401 trước khi ghi MongoDB | ⬜ |
-| H3.3 | Container query drawer | `@container` < 600px → drawer `aria-expanded` | ⬜ |
-| H3.4 | Deploy | MongoDB Atlas + server + client online | ⬜ |
+| H3.1 | Server HW3 từ EX2 | `robocopy /XD node_modules`; DB `lab5_hw3` | ✅ |
+| H3.2 | Danh sách phòng cố định | `data/rooms.js` (frozen): Room A *Community Appeal Hub* `#JusticeForHimassTanVuu`, Room B *Hẹn Hò Nhưng Không Yêu* `#TacticalRoom`; `GET /api/v2/rooms` | ✅ |
+| H3.3 | Validate `roomId` | Phòng không tồn tại → **404** trước mọi truy vấn | ✅ |
+| H3.4 | `GET /rooms/:roomId/messages` | `limit` 1–100, projection gọn, trả theo thứ tự thời gian | ✅ |
+| H3.5 | Token guard | `POST /rooms/:roomId/messages` → **401** trước khi ghi MongoDB; `role` luôn `user` | ✅ |
+| H3.6 | Change Stream đa phòng | `$match: { operationType: 'insert', 'fullDocument.roomId': { $in: ROOM_IDS } }`; resume token + backoff 1s → 30s; trigger channel `room-<id>` | ✅ |
+| H3.7 | Sẵn sàng production | CORS nhiều origin (`CLIENT_ORIGINS`), `trust proxy`, `/api/health` 200/503, SIGTERM shutdown | ✅ |
+| H3.8 | Secret không qua file | `start` = `node server.js` (không `--env-file`); service account qua `FIREBASE_SERVICE_ACCOUNT_BASE64` (AI-013) | ✅ |
+
+### Frontend
+| # | Task | Acceptance Criteria | Trạng thái |
+|---|---|---|---|
+| H3.9 | Reducer đa phòng | `SET_ROOMS`, `SET_ROOM` (đóng drawer), `SET_HISTORY`, `APPEND_MESSAGE` chống trùng `_id` + giới hạn 200 | ✅ |
+| H3.10 | Cold start Render | `fetchRooms` retry backoff 2s → 20s; trạng thái "Đang đánh thức server…" / lỗi | ✅ |
+| H3.11 | 1 WebSocket cho cả phiên | 1 Pusher client cấp module; đổi phòng chỉ subscribe/unsubscribe; không `disconnect()` (AI-014) | ✅ |
+| H3.12 | Lịch sử theo phòng | Fetch có `AbortController`, đổi phòng nhanh không lẫn dữ liệu | ✅ |
+| H3.13 | Container query drawer | `@container chatWorkspace (max-width: 600px)` → drawer overlay; nút ☰ `aria-expanded` + `aria-controls`; drawer `data-open`; Esc đóng; `aria-current` (AI-011) | ✅ |
+| H3.14 | API base URL | `VITE_API_BASE_URL` (rỗng ở local dùng proxy Vite; URL Render ở production) | ✅ |
+
+### Deploy
+| # | Task | Acceptance Criteria | Trạng thái |
+|---|---|---|---|
+| H3.15 | MongoDB Atlas | M0 Singapore; user quyền *readWrite*; IP `0.0.0.0/0`; replica set `atlas-…-shard-0` PRIMARY → Change Streams chạy | ✅ |
+| H3.16 | Server → Render | Root `HW3/server`, `npm install` / `npm start`, Node 22, Free, health check `/api/health` → *Live* | ✅ |
+| H3.17 | Client → Vercel | Root `HW3/client`, preset Vite, 7 biến `VITE_*`, auto-deploy khi push `main` | ✅ |
+| H3.18 | Kết nối các dịch vụ | `CLIENT_ORIGINS` có domain Vercel; Firebase *Authorized domains* có `lab5-ebon.vercel.app` | ✅ |
+
+### Bằng chứng
+- [x] `docs/hw3-realtime.png` — 2 cửa sổ (đăng nhập + ẩn danh) nhận tin realtime trên production
+- [x] `docs/hw3-single-socket.png` — đúng **1** WebSocket sau Ctrl+F5, đổi phòng nhiều lần, 20 tin
+- [x] `docs/hw3-drawer.png` — 375px, drawer overlay đang mở
+- [x] `docs/hw3-lighthouse.png` — Accessibility **96**
+- [x] Commit nguyên tử (bootstrap → drawer → fix cleanup → single connection → docs)
 
 ---
 
